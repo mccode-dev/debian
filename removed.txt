@@ -3,3 +3,5 @@
 # apt release and never adds them again. The .debs remain attached to the
 # McCode release itself (<flavor>-debian-*.tgz), so a removal can be undone by
 # deleting the line here and running publish with tags: v<version>.
+3.11.0
+3.11.1
