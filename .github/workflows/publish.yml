@@ -63,16 +63,32 @@ jobs:
           CHANGED=${{ inputs.force || false }}
           mkdir repo && cd repo
           gh release download apt -R $R -p Packages || touch Packages
+          # Versions listed in removed.txt: drop them from the index here; their
+          # assets (gone.txt) are deleted once the new index is uploaded
+          REMOVED=$(grep -vE '^\s*(#|$)' ../removed.txt | tr '\n' ' ' || true)
+          gh release view apt -R $R --json assets -q '.assets[].name' > ../assets.txt
+          touch ../gone.txt
+          for v in $REMOVED; do
+            re="^(mcstas|mcxtrace)[^ ]*[-_]${v//./\\.}[-_]"
+            grep -E "$re" ../assets.txt >> ../gone.txt || continue
+            echo "$v: removing $(grep -cE "$re" ../assets.txt) packages"
+            CHANGED=true
+            perl -00 -ne 'print unless m{^Filename: \./(mcstas|mcxtrace)\S*[-_]\Q'"$v"'\E[-_]}m' Packages > Packages.new
+            mv Packages.new Packages
+          done
+          removed() { case " $REMOVED " in *" ${1#v} "*) echo "$1: in removed.txt, skipping"; return 0;; esac; return 1; }
           if [ -z "$TAGS" ]; then
             # newest published releases whose amd64+arm64 debs of both flavors are attached
             for tag in $(gh release list -R mccode-dev/McCode --exclude-drafts --exclude-pre-releases -L 5 --json tagName -q '.[].tagName'); do
               grep -qx "Filename: ./mcstas-${tag#v}-deb64.deb" Packages && continue
+              removed $tag && continue
               n=$(gh release view $tag -R mccode-dev/McCode --json assets -q '[.assets[].name|select(test("^(mcstas|mcxtrace)-debian-(x86_64|arm64)\\.tgz$"))]|length')
               [ "$n" = 4 ] && TAGS="$TAGS $tag" || echo "$tag: $n/4 debian archives attached so far, skipping"
             done
           fi
           echo "releases to add: ${TAGS:-none}"
           for tag in $TAGS; do
+            removed $tag && continue
             for flavor in mcstas mcxtrace; do
               gh release download $tag -R mccode-dev/McCode -p "$flavor-debian-*.tgz" -D ../dl
               mkdir -p new
@@ -85,7 +101,7 @@ jobs:
           # such as mcstas-suite-python_3.10.2-1_all.deb
           mkdir -p new
           for a in $(gh release view apt -R $R --json assets -q '.assets[].name|select(endswith(".deb"))'); do
-            grep -qx "Filename: ./$a" Packages || gh release download apt -R $R -p "$a" -D new
+            grep -qx "Filename: ./$a" Packages || grep -qxF "$a" ../gone.txt || gh release download apt -R $R -p "$a" -D new
           done
           add_new hand-uploaded assets
           # cif2hkl (>= 1.5.1 needed by the -comps packages; Ubuntu lags behind):
@@ -112,6 +128,9 @@ jobs:
           gpg --batch --yes -abs -o Release.gpg Release
           gh release upload apt -R $R --clobber Packages Packages.gz Release InRelease Release.gpg
           grep -c '^Package:' Packages | xargs echo "packages in index:"
+          # assets of removed versions, only now that the index no longer lists them
+          xargs -r -n1 gh release delete-asset apt -R $R -y < ../gone.txt
+          echo "assets in the apt release: $(gh release view apt -R $R --json assets -q '.assets|length') (limit 1000)"
 
       # GitHub disables a schedule after 60 days without repository activity, and
       # these runs commit nothing; re-enabling the workflow resets that clock
