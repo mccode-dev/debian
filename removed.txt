@@ -5,3 +5,8 @@
 # deleting the line here and running publish with tags: v<version>.
 3.11.0
 3.11.1
+3.10.0
+3.10.1
+3.10.2
+3.10.3
+3.10.4
